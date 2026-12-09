@@ -1,0 +1,136 @@
+{
+  "_comment": "Bland tool definitions. Create each tool at https://app.bland.ai/dashboard (or via POST https://api.bland.ai/v1/tools). Replace {PUBLIC_BASE_URL} with your ngrok/cloudflared URL. After creating, attach the tool IDs to your agent.",
+  "tools": [
+    {
+      "name": "check_availability",
+      "description": "Look up open appointment slots for the next week. Call this before proposing times to the caller.",
+      "url": "{PUBLIC_BASE_URL}/voice/check-availability",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": {
+        "aiNumber": "{{call.to}}"
+      },
+      "input_schema": {
+        "example": { "aiNumber": "+15125550100" },
+        "type": "object",
+        "properties": {
+          "aiNumber": { "type": "string", "description": "AI number that was dialed" }
+        }
+      },
+      "response_data": [
+        { "name": "slots", "data": "$.slots" }
+      ],
+      "speech": "Let me check what's open..."
+    },
+    {
+      "name": "book_appointment",
+      "description": "Book a confirmed appointment slot. Only call after the caller has confirmed the time and their contact details.",
+      "url": "{PUBLIC_BASE_URL}/voice/book",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": {
+        "aiNumber": "{{call.to}}",
+        "booking": {
+          "customerName": "{{input.customerName}}",
+          "customerPhone": "{{input.customerPhone}}",
+          "address": "{{input.address}}",
+          "problem": "{{input.problem}}",
+          "scheduledFor": "{{input.scheduledFor}}",
+          "isEmergency": "{{input.isEmergency}}"
+        }
+      },
+      "input_schema": {
+        "example": {
+          "customerName": "Maria Delgado",
+          "customerPhone": "+15125550142",
+          "address": "1420 Oak Bend Dr, Austin TX",
+          "problem": "Water heater leak",
+          "scheduledFor": "2026-08-06T09:00:00Z",
+          "isEmergency": false
+        },
+        "type": "object",
+        "properties": {
+          "customerName":  { "type": "string" },
+          "customerPhone": { "type": "string" },
+          "address":       { "type": "string" },
+          "problem":       { "type": "string" },
+          "scheduledFor":  { "type": "string", "format": "date-time" },
+          "isEmergency":   { "type": "boolean", "default": false }
+        },
+        "required": ["customerName", "customerPhone", "address", "problem", "scheduledFor"]
+      },
+      "response_data": [
+        { "name": "confirmationId", "data": "$.confirmationId" },
+        { "name": "bookingId", "data": "$.bookingId" }
+      ],
+      "speech": "Booking that in..."
+    },
+    {
+      "name": "classify_emergency",
+      "description": "Determine whether the caller's description is a true emergency and get the safety step + protocol.",
+      "url": "{PUBLIC_BASE_URL}/voice/classify-emergency",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": {
+        "aiNumber": "{{call.to}}",
+        "text": "{{input.text}}"
+      },
+      "input_schema": {
+        "example": { "text": "There's a burst pipe under my sink!" },
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "description": "The caller's description of the problem, verbatim." }
+        },
+        "required": ["text"]
+      },
+      "response_data": [
+        { "name": "isEmergency", "data": "$.isEmergency" },
+        { "name": "protocol",    "data": "$.protocol" },
+        { "name": "safetyStep",  "data": "$.safetyStep" }
+      ]
+    },
+    {
+      "name": "transfer_call",
+      "description": "Warm-transfer the call to the contractor's cell phone. Use for emergencies or when the caller asks for a human.",
+      "url": "{PUBLIC_BASE_URL}/voice/transfer",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": { "aiNumber": "{{call.to}}" },
+      "input_schema": { "example": {}, "type": "object", "properties": {} },
+      "response_data": [
+        { "name": "transferNumber", "data": "$.transferNumber" }
+      ],
+      "speech": "One moment, connecting you now..."
+    },
+    {
+      "name": "take_message",
+      "description": "Store a callback request when the caller doesn't want to book but needs a follow-up.",
+      "url": "{PUBLIC_BASE_URL}/voice/message",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json" },
+      "body": {
+        "aiNumber": "{{call.to}}",
+        "message": "{{input.message}}",
+        "customerName": "{{input.customerName}}",
+        "customerPhone": "{{input.customerPhone}}"
+      },
+      "input_schema": {
+        "example": {
+          "message": "Wants a quote for whole-house repipe",
+          "customerName": "Priya S.",
+          "customerPhone": "+15125550128"
+        },
+        "type": "object",
+        "properties": {
+          "message":       { "type": "string" },
+          "customerName":  { "type": "string" },
+          "customerPhone": { "type": "string" }
+        },
+        "required": ["message"]
+      },
+      "response_data": [
+        { "name": "ok", "data": "$.ok" }
+      ]
+    }
+  ]
+}

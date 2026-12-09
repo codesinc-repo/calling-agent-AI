@@ -1,0 +1,700 @@
+AI Phone Receptionist for Home-Services Contractors --
+Complete A-to-Z Build Plan
+
+Product: A 24/7 AI voice agent that answers calls for HVAC/plumbing contractors, books
+jobs into their scheduling software, triages emergencies, and texts confirmations -- so they
+never lose a ~$4,200 job to a missed call.
+
+Stack decision: Node.js SaaS backend + a managed voice platform (Retell or Vapi) for the
+real-time voice engine. Self-hosting the voice stack is a later margin optimization,
+documented in §16.
+
+This document covers every entity end to end. Nothing is skipped. Work top to bottom.
+
+PART A -- PRODUCT & SCOPE
+
+A1. What the agent actually does (feature scope)
+MVP (v1) -- must have:
+
+  1. Answers inbound calls 24/7 with a natural voice, business-specific greeting.
+  2. Answers FAQs (hours, service area, pricing ranges, "do you do X?").
+  3. Books an appointment into the contractor's calendar/scheduling tool.
+  4. Triages emergencies (burst pipe, no heat) and routes/escalates per rules.
+  5. Captures caller name, phone, address, and problem description.
+  6. Transfers to a human or takes a message when it can't handle something.
+  7. Sends the caller an SMS confirmation; sends the contractor an SMS/email summary.
+  8. Logs every call: recording, transcript, structured outcome, in a dashboard.
+
+v2 -- soon after: 9. Missed-call text-back (if a call slips through, auto-SMS the caller). 10.
+
+Outbound appointment reminders ( TCPA-sensitive -- see Part L). 11. Multi-location /
+
+multi-number support. 12. Two-way sync with field-service software
+(ServiceTitan/Housecall Pro/Jobber).
+
+Explicitly OUT of scope for v1 (avoid scope creep): payments over the phone, full dispatch
+optimization, multilingual, and any outbound cold calling.
+
+A2. The three actors
+      You (operator/admin): provision numbers, onboard businesses, monitor.
+      The contractor (your paying customer / tenant): configures their agent, sees
+      calls/bookings.
+      The caller (their customer): talks to the agent on the phone.
+PART B -- HIGH-LEVEL ARCHITECTURE
+
+Caller's phone
+
+   (PSTN call)
+
+  
+
+ phone number provisioned per tenant
+
+ TELEPHONY         (Twilio, or the voice platform's numbers)
+
+
+
+      
+
+
+
+ VOICE PLATFORM (Retell / Vapi)              
+
+ · STT (Deepgram)  streaming                 
+
+ · LLM (GPT-4o-mini / Claude Haiku)          
+
+ · TTS (ElevenLabs / Cartesia / your Kokoro) 
+
+ · turn-taking, interruption, <800ms latency 
+
+ · calls YOUR webhooks for "functions"       
+
+
+
+     function calls            post-call webhook
+
+     (check availability,  (transcript, recording,
+
+     book, transfer)           outcome, duration)
+
+                              
+
+
+
+ NODE.JS BACKEND (Express + TypeScript)      
+
+ · Multi-tenant config & agent registry      
+
+ · Function endpoints (booking, availability) 
+
+ · Post-call ingestion  DB                   
+
+ · SMS via Twilio                            
+
+ · Billing/metering (Stripe)                 
+
+ · Auth, dashboard API                       
+
+
+
+                                        
+
+PostgreSQL Redis+Queue Integrations Storage
+
+(Prisma) (BullMQ) (HCP/Jobber/ (recordings:
+
+                        Google Cal) R2/S3)
+
+
+
+ REST
+
+
+
+ DASHBOARD (Next.js) -- contractor sees calls, bookings, analytics 
+
+
+
+Why a voice platform, not DIY: Retell/Vapi give you streaming STT+LLM+TTS, telephony,
+sub-second turn-taking, interruption handling, and a function-calling hook -- the parts
+that take months to build well. You provide the brain's instructions and the business logic
+behind the functions. Cost is ~$0.07­0.14/min all-in, trivial against a $299­$500/month
+price.
+
+PART C -- COMPLETE TECH STACK (every service)
+
+Layer          Choice                            Purpose
+
+Voice          Retell AI (or Vapi)               Real-time STT+LLM+TTS +
+orchestration                                    telephony + functions
+
+STT            Deepgram (via platform)           Speech-to-text, streaming
+
+LLM (dialogue) GPT-4o-mini or Claude Haiku       Cheap, fast, function-calling
+
+TTS            ElevenLabs/Cartesia (start), Kokoro (later Voice output
+
+               self-host)
+
+Telephony/SMS Twilio                             Numbers, SMS, transfers
+
+Backend        Node.js + Express + TypeScript    SaaS logic, functions, ingestion
+
+ORM/DB         Prisma + PostgreSQL (Neon/Supabase) Multi-tenant data
+
+Queue          BullMQ + Redis (Upstash)          Post-call processing, SMS,
+                                                 retries
+
+Auth           Clerk                             Contractor login, multi-tenant
+
+Billing        Stripe (subscription + metered)   Plans + usage overage
+
+Storage        Cloudflare R2                     Call recordings (signed URLs)
+
+Booking        Housecall Pro / Jobber / ServiceTitan APIs; Write appointments
+integrations   Google Calendar (fallback)
+
+Frontend       Next.js + Tailwind                Contractor dashboard
+
+Email          Resend / Postmark                 Summaries, receipts
+
+Errors/logs    Sentry + pino                     Monitoring
+
+Analytics      PostHog                           Product usage
+
+Deploy         Railway/Render (backend), Vercel  Hosting
+               (frontend)
+PART D -- THE VOICE AGENT DESIGN (the actual "AI")
+
+This is your product's soul. The platform runs it; you author it.
+D1. System prompt (per-tenant, templated)
+Injected with each business's data. Skeleton:
+
+You are the virtual receptionist for {{business_name}}, a {{trade}} company
+serving {{service_area}}. Hours: {{hours}}. You are warm, brief, and
+efficient.
+
+YOUR JOBS, in priority order:
+1. If it's an EMERGENCY ({{emergency_keywords}}), follow the emergency
+protocol.
+2. Book an appointment when the caller wants service.
+3. Answer questions using ONLY the facts below. If unknown, say you'll have
+
+    someone follow up -- never guess prices or make promises.
+4. If the caller asks for a human or is upset, offer to transfer.
+
+FACTS:                                  (give ranges only; never firm
+- Services: {{services}}
+- Pricing guidance: {{pricing_ranges}}
+quotes)
+- Booking rules: {{booking_rules}}
+
+STYLE: One question at a time. Confirm details back. Keep replies under 2
+sentences.
+NEVER: quote exact prices, give medical/safety advice beyond "turn off the
+water/gas
+and we'll send someone," or invent availability -- always call
+check_availability.
+D2. Functions (tools) the agent can call  your Node backend
+
+Function          When                   Backend does
+
+check_availability Caller wants to book  Query integration/calendar  return open
+                                         slots
+
+book_appointment  Slot chosen            Write to HCP/Jobber/Calendar  return
+                                         confirmation #
+
+classify_emergency Trigger words         Return protocol (dispatch now / after-hours
+                                         fee / transfer)
+
+transfer_call     Human requested /      Warm transfer to contractor's cell
+                  edge case
+
+take_message      No booking, needs      Store message  notify contractor
+                  follow-up
+
+ lookup_customer  Returning caller       Pull history from CRM
+
+(v2)
+
+D3. Core conversation flows (author + test each)
+  1. Standard booking: greet  understand problem  check availability  propose slots
+       confirm details  book  SMS confirmation  close.
+  2. Emergency: greet  detect emergency  reassure + safety step ("shut off the main
+      valve")  classify_emergency  dispatch/transfer per rules  capture address  close.
+  3. Price shopper: greet  give honest range  offer to book a diagnostic  book or
+      take_message.
+  4. Existing appointment / reschedule: identify  lookup  reschedule/cancel.
+  5. Out of scope: graceful "let me have {{name}} call you back"  take_message  notify.
+
+D4. Guardrails (non-negotiable)
+      Never quote firm prices (liability). Ranges + "the tech confirms on site."
+      Never promise arrival times it can't verify -- only booked slots.
+      Always confirm phone + address back to the caller.
+      On any uncertainty about safety  advise shutting off water/gas + escalate.
+      Disclose it's an AI assistant if asked (and by law in some states -- Part L).
+
+PART E -- TELEPHONY & NUMBER PROVISIONING
+
+  1. Each tenant gets a dedicated phone number (Twilio, ~$1­2/month each).
+  2. Two setups the contractor can use:
+            Full takeover: they forward their main line to the AI number.
+            Overflow/after-hours: they conditional-forward (busy/no-answer/after-hours)
+            to the AI -- recommended default; lower risk, easy trial.
+
+  3. Warm transfer: agent dials the contractor's real cell and bridges the call when
+      escalation is needed.
+
+  4. Caller ID / spam: register numbers for STIR/SHAKEN attestation so calls aren't
+      flagged.
+
+  5. Store per-tenant: main number, AI number, transfer number, forwarding mode.
+
+PART F -- INTEGRATIONS (the moat)
+
+The moat is writing bookings natively into the tool the contractor already lives in. Build in
+this order based on your first customers' stack:
+
+  1. Google Calendar (fallback, universal) -- OAuth, create/read events. Ship this first so
+      you're never blocked.
+
+  2. Housecall Pro API -- most common for small home-services. Create jobs/customers,
+      read availability.
+
+  3. JobberAPI -- second most common for small trades.
+  4. ServiceTitan API -- larger contractors; heavier integration, do later.
+
+Design an integration abstraction so the agent's functions ( check_availability ,
+book_appointment ) call one internal interface, and each provider is an adapter behind it:
+
+   ts
+
+  interface SchedulingProvider {
+     getAvailability(tenantId, window): Promise<Slot[]>;
+     createBooking(tenantId, booking): Promise<{ confirmationId: string }>;
+
+  }
+  // adapters: GoogleCalendarProvider, HousecallProProvider, JobberProvider...
+
+PART G -- MULTI-TENANT DATA MODEL (Prisma schema)
+
+   prisma
+model Tenant {             // one contractor business
+
+   id           String @id @default(cuid())
+
+   name         String
+
+   trade        String     // "hvac" | "plumbing"
+
+   serviceArea String
+
+   hours        Json       // weekly schedule
+
+   emergencyRules Json
+
+   pricingRanges Json
+
+   services     Json
+
+   aiNumber     String?    // Twilio number
+
+   transferNumber String?  // contractor cell
+
+   forwardingMode String   // "full" | "overflow"
+
+   schedulingProvider String // "google" | "housecallpro" | "jobber"
+
+   providerCreds Json      // encrypted OAuth tokens
+
+   retellAgentId String?   // agent registered on voice platform
+
+   planId       String @default("trial")
+
+   stripeCustomer String?
+
+   users        User[]
+
+   calls        Call[]
+
+   createdAt    DateTime @default(now())
+
+}
+
+model User {               // contractor's login
+
+   id         String @id @default(cuid())
+
+   tenantId String
+
+   tenant Tenant @relation(fields: [tenantId], references: [id])
+
+   email String @unique
+
+   role       String @default("owner")
+
+}
+
+model Call {
+
+   id           String @id @default(cuid())
+
+   tenantId String
+
+   tenant       Tenant @relation(fields: [tenantId], references: [id])
+
+   fromNumber String
+
+   startedAt DateTime
+
+   durationSec Int
+
+   outcome      String // "booked" | "message" | "transferred" | "emergency" |
+
+   transcript String? @db.Text
+
+   recordingUrl String?
+
+   bookingId String?
+
+   summary      String?
+
+   billableMin Float
+   createdAt  DateTime @default(now())
+}
+
+model Booking {
+
+   id            String @id @default(cuid())
+
+   tenantId      String
+
+   callId        String?
+
+   customerName String
+
+   customerPhone String
+
+   address       String
+
+   problem       String
+
+   scheduledFor DateTime
+
+   confirmationId String?   // from scheduling provider
+
+   isEmergency Boolean @default(false)
+
+   status        String @default("scheduled")
+
+}
+
+model UsageRecord {         // for metering/billing
+
+   id         String @id @default(cuid())
+
+   tenantId String
+
+   type       String // "minutes" | "calls" | "sms"
+
+   amount Float
+
+   createdAt DateTime @default(now())
+
+}
+
+PART H -- NODE.JS BACKEND (services & endpoints)
+
+H1. Function-call endpoints (called BY the voice platform mid-call)
+These must be fast (<500ms) -- the caller is waiting.
+
+Method Endpoint                        Body                Returns
+
+POST       /voice/check-availability   {tenantId, window}  {slots[]}
+
+POST       /voice/book                 {tenantId, booking} {confirmationId}
+
+POST       /voice/classify-emergency   {tenantId, text}    {protocol}
+
+POST       /voice/transfer             {tenantId}          {transferNumber}
+
+POST       /voice/message              {tenantId, message} {ok}
+H2. Webhooks (called AFTER the call)
+
+Method Endpoint               Purpose
+
+POST   /webhooks/voice/call-  Ingest transcript, recording, outcome, duration 
+      ended                   create Call , enqueue post-processing
+
+POST   /webhooks/twilio/sms-  Delivery receipts
+      status
+
+POST /webhooks/stripe         Billing events
+
+H3. Dashboard API (called by the contractor's frontend)
+/auth/* , /calls (list/detail), /bookings , /settings (agent config), /numbers , /billing ,
+/analytics .
+
+H4. Post-call worker (BullMQ)
+On call-ended : store recording to R2  generate summary (LLM)  send caller SMS
+confirmation (if booked)  send contractor summary  record usage minutes  update
+analytics.
+
+H5. Security-critical: sign every function/webhook call
+Verify the voice platform's + Twilio's signatures so nobody can spoof "book" calls. Encrypt
+providerCreds at rest.
+
+PART I -- ONBOARDING FLOW (how a new contractor goes live)
+
+This must be near-zero-touch to scale solo. Steps:
+
+  1. Sign up (Clerk)  create Tenant .
+  2. Guided config wizard: business name, trade, hours, service area, services, pricing
+
+      ranges, emergency rules, transfer cell.
+  3. Connect scheduling tool (OAuth to Google/HCP/Jobber) or pick "calendar only."
+  4. Provision an AI number (Twilio) automatically.
+  5. Show forwarding instructions for their carrier (conditional/after-hours forward).
+  6. Register the agent on Retell/Vapi via API using their config  store retellAgentId .
+  7. Test-call button: contractor calls the AI number and hears their own agent; you also
+
+      expose a "call me to demo" that dials them.
+  8. Go live. Target: under 30 minutes, self-serve, or a 20-minute onboarding call for high-
+
+      touch early customers.
+PART J -- DASHBOARD (what the contractor sees)
+
+      Home: calls today, bookings today, missedrecovered count, est. revenue recovered.
+      Calls: list with outcome badges; detail view = transcript + recording player + booking
+      link.
+      Bookings: upcoming jobs, reschedule/cancel, export.
+      Agent settings: edit greeting, hours, services, pricing ranges, emergency rules, voice
+      selection -- changes re-register the agent.
+      Number & forwarding: their AI number + copy-paste forwarding codes.
+      Billing: plan, usage (minutes/calls), invoices, upgrade.
+      The "recovered revenue" widget is your retention weapon -- show them the money
+      the agent made them monthly.
+
+PART K -- BILLING & METERING
+
+Plans (from research pricing):
+
+Plan       Price         Included                                     Overage
+                                                                      --
+Trial      $0 / 14 days  50 min                                       $0.40/min
+                                                                      $0.35/min
+Starter    $199/mo       500 min / ~150 calls
+                                                                      custom
+Pro        $399/mo       1,500 min, HCP/Jobber integration, priority  --
+
+                         transfer
+
+Multi-location $299/location/mo volume
+
+Setup fee  $0­$500       onboarding
+(early)
+
+Mechanics:
+
+      Stripe subscription for the base plan + metered usage for overage minutes.
+      Every call-ended records billableMin ; nightly job pushes usage to Stripe.
+      Enforce soft caps + alerts; never hard-cut a live call (that's their business phone).
+      Track your cost per tenant (platform min + Twilio + LLM) on a dashboard so no
+      tenant is unprofitable.
+
+PART L -- COMPLIANCE & LEGAL (do NOT skip -- this can sink you)
+
+Not legal advice; retain a telecom/privacy attorney before launch. Summary of what to
+handle:
+  1. TCPA & AI voice: Since the FCC's Feb 2024 ruling, AI/synthetic voice counts as
+      "artificial or prerecorded." Inbound answering (caller dials you) is far lower risk.
+      Outbound (reminders, callbacks) requires prior express consent, is limited to 8am­
+      9pm caller-local time, and carries $500­$1,500 per call in damages.  Ship inbound-
+      only first; gate outbound behind explicit consent capture.
+
+  2. Call recording consent: Many US states are two-party consent. Play a recorded-line +
+      AI-assistant disclosure at call start ("This call may be recorded and is handled by an
+      automated assistant"). Make it configurable per state.
+
+  3. State AI-disclosure laws: e.g., California bot disclosure, Utah AI PolicyAct, Texas
+      requirements. Bake an AI disclosure into the greeting; make the agent admit it's AI if
+      asked.
+
+  4. Data protection: Encrypt PII (caller name/address/phone) and recordings at rest;
+      signed expiring URLs; a retention policy + deletion on request; a privacy policy + DPA
+      with subprocessors (Twilio, Retell, OpenAI).
+
+  5. Terms of Service with the contractor: liability limits, acceptable use, uptime
+      expectations.
+
+  6. Emergency disclaimer: the agent is not a 911/emergency dispatch service; document
+      this and have it advise calling 911 for gas leaks/fire.
+
+  7. Subprocessor list & DPAs: keep current; some contractors will ask.
+
+PART M -- SECURITY
+
+      Verify all inbound webhook signatures (Retell/Vapi + Twilio + Stripe).
+      Encrypt integration OAuth tokens ( providerCreds ) with a KMS/managed secret.
+      Per-tenant isolation on every query (scope by tenantId ; never trust client input).
+      Rate-limit dashboard + function endpoints.
+      Signed, expiring URLs for recordings; no public buckets.
+      Audit log for config changes and data access.
+      Secrets in a manager (not env files in prod); rotate keys.
+PART N -- DEPLOYMENT & INFRASTRUCTURE
+
+Component       Host           Notes
+
+Node backend +  Railway / Render Keep function endpoints warm & low-latency (co-locate
+worker
+                / Fly          near voice platform region)
+
+Frontend        Vercel         Next.js
+
+Postgres        Neon / Supabase Managed
+
+Redis           Upstash        Managed
+
+Storage         Cloudflare R2 Recordings
+
+Voice           Retell / Vapi  Managed
+
+Telephony       Twilio         Numbers/SMS
+
+Latency note: function endpoints run during the call -- host them in the same region as
+your voice platform and keep them warm (no cold starts). This is the one place performance
+is user-visible.
+
+PART O -- COSTS
+
+O1. Build-phase monthly (pre-revenue)
+      Voice platform test minutes, Twilio numbers, LLM, hosting, DB, Redis: ~$100­
+      250/mo.
+      Domain, Stripe, misc: minimal.
+      Optional: attorney for ToS/privacy/TCPA review: one-time ~$500­2,000 (worth it).
+
+O2. Per-customer unit economics (at scale)
+      Cost/min all-in  $0.08­0.14 (platform) + ~$0.01 (Twilio) + LLM.
+      ~100 calls/mo × ~3 min = ~300 min  ~$30­50/tenant/mo cost.
+      Price $199­399  ~75­85% gross margin early; budget for support/maintenance
+      eroding this past ~15 tenants.
+
+O3. Revenue target
+      ~20­40 tenants at $299­399  $10K+ MRR, realistic in 6­12 months focused.
+
+PART P -- BUILD ROADMAP (phased, with order)
+
+Phase 0 -- Validation (Week 0, before real code): Build ONE demo agent on Retell for a
+fake plumbing co. Record it booking a job. Cold-call/email 30 local contractors + post in
+trade groups. Gate: 3+ say "I'd pay" / agree to a paid pilot. (Details in Part Q.)
+
+Phase 1 -- The call works end to end (Weeks 1­2):
+
+      Retell agent + Twilio number.
+      Node backend: check-availability + book functions  Google Calendar.
+       call-ended webhook  store Call + transcript.
+      SMS confirmation via Twilio.
+
+      A real call books a real calendar event and texts the caller.
+
+Phase 2 -- Make it a real product (Weeks 3­5):
+
+      Multi-tenant model + Clerk auth.
+      Onboarding wizard + auto number provisioning + agent registration via API.
+      Dashboard: calls, transcripts, recordings, bookings.
+      Emergency triage flow + warm transfer.
+
+Phase 3 -- Monetize (Weeks 5­7):
+
+      Stripe plans + metered overage + usage tracking.
+      Recorded-line/AI disclosure + basic compliance (Part L).
+      "Recovered revenue" dashboard widget.
+
+Phase 4 -- Integrate & harden (Weeks 7­10):
+
+      Housecall Pro + Jobber adapters (driven by first customers' stack).
+      Missed-call text-back.
+      Security pass, Sentry, load-test function endpoints for latency.
+
+Phase 5 -- Launch (Weeks 10­12):
+
+      Onboard first 3 paid pilots at discount for case studies.
+      Publish results, expand via trade communities + software-vendor partnerships.
+
+The one rule: get Phase 1 (a real call  real booking  real SMS) working before anything
+else. That's proof the spine works.
+
+PART Q -- GO-TO-MARKET & VALIDATION
+
+  1. Demo-led selling: a 90-second recording of the agent booking a job "does 90% of the
+      selling." Make one per objection (emergency, after-hours, price shopper).
+
+  2. Warm network first: the ~30 local contractors you can reach directly.
+  3. Case-study pricing: first 2­3 clients discounted in exchange for hard numbers (calls
+
+      answered, jobs booked, $ recovered) + testimonial.
+  4. Channels: Google Maps lists  cold call/email, review-mining for "couldn't reach
+      them" complaints, trade Facebook groups, LinkedIn, and reseller partnerships with
+      HCP/Jobber.
+
+  5. Sales cycle: trades close in days­2 weeks on a demo + ROI.
+  6. Onboard fast: <48h from "yes" to live. Speed is a differentiator.
+
+PART R -- TESTING & QA (voice is different)
+
+      Conversation test suite: scripted call scenarios (booking, emergency, price shopper,
+      angry caller, accent, background noise, bad connection) run against a staging agent.
+      Latency budget: confirm function endpoints return <500ms so total response stays
+      <~1s.
+      Booking accuracy: verify every test booking lands correctly in the calendar/CRM
+      with right time/details.
+      Failure modes: what happens if the LLM/STT hiccups mid-call  fallback to "let me
+      take a message / transfer."
+      Recording/transcript integrity: verify capture + storage + PII handling.
+      Load: simulate concurrent calls per tenant and across tenants.
+      Human review loop: listen to real early calls daily; feed fixes back into prompts.
+
+PART S -- OPS & SUPPORT
+
+      On-call reality: it's their business phone -- an outage is urgent. Have alerting (call
+      volume drop, webhook failures, provider outages) and a fallback (auto-forward to
+      their cell if the agent is down).
+      Maintenance: ~2­4 hrs/month per deployment early (prompt tuning, edge cases).
+      Factor into margin.
+      Support: shared inbox + a status page; template the top issues.
+      Monitoring dashboards: per-tenant cost, call success rate, booking rate, transfer rate,
+      churn signals.
+
+PART T -- RISKS & MOATS
+
+Risks: a funded incumbent (e.g., Avoca) moving down-market; voice-model
+commoditization; TCPA/state-law changes (esp. outbound); hallucination liability;
+latency/reliability churn.
+
+Moats you build: deep native scheduling-software integration (switching cost);
+accumulated per-tenant call data that tunes the agent; encoded trade-specific logic
+(emergency triage, dispatch, after-hours pricing); and reseller relationships with the field-
+service vendors.
+Pivot triggers: if an incumbent takes the solo-contractor tier with native integrations 
+narrow to a sub-trade (septic, garage-door, restoration) or move to veterinary/law-firm
+intake; if voice economics/regulation deteriorate  the non-voice fallback niches (HOA ops,
+freight invoice-audit).
+
+PART U -- YOUR FIRST WEEK (concrete)
+
+      Day 1: Create Retell + Twilio + Google Cloud (Calendar API) accounts. Stand up a
+      "hello world" Retell agent with a Twilio number; call it.
+      Day 2: Node backend skeleton; implement check-availability + book against
+      Google Calendar; wire as Retell functions.
+      Day 3: call-ended webhook  store transcript; send caller SMS via Twilio.
+      Day 4: Author the plumbing agent prompt + booking + emergency flows; test 10
+      scripted calls.
+      Day 5: Record the 90-second demo. Build a list of 30 local HVAC/plumbing
+      contractors.
+      Day 6­7: Outreach. Book validation calls. Gate: 3+ "I'd pay." Then start Phase 2.
+
+By end of week one you have a real agent that answers a call, books a real appointment, and
+texts a confirmation -- plus first market signal on whether contractors will pay.
+

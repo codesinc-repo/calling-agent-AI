@@ -1,0 +1,88 @@
+{
+  "_comment": "Function schemas to register on the Retell agent. Each `url` targets the backend's /voice/* endpoint. During dev, expose backend via ngrok/cloudflared and paste that base URL.",
+  "functions": [
+    {
+      "name": "check_availability",
+      "description": "Look up open appointment slots for the next week. Call this before proposing times to the caller.",
+      "url": "{PUBLIC_BASE_URL}/voice/check-availability",
+      "speak_during_execution": true,
+      "speak_after_execution": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "aiNumber": { "type": "string", "description": "The AI number that was dialed (call.to_number)." },
+          "window": {
+            "type": "object",
+            "properties": {
+              "from": { "type": "string", "format": "date-time" },
+              "to": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        "required": ["aiNumber"]
+      }
+    },
+    {
+      "name": "book_appointment",
+      "description": "Book a confirmed appointment slot. Only call after the caller has confirmed the time and their contact details.",
+      "url": "{PUBLIC_BASE_URL}/voice/book",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "aiNumber": { "type": "string" },
+          "booking": {
+            "type": "object",
+            "properties": {
+              "customerName": { "type": "string" },
+              "customerPhone": { "type": "string" },
+              "address": { "type": "string" },
+              "problem": { "type": "string" },
+              "scheduledFor": { "type": "string", "format": "date-time" },
+              "isEmergency": { "type": "boolean", "default": false }
+            },
+            "required": ["customerName", "customerPhone", "address", "problem", "scheduledFor"]
+          }
+        },
+        "required": ["aiNumber", "booking"]
+      }
+    },
+    {
+      "name": "classify_emergency",
+      "description": "Determine whether the caller's description is a true emergency and get the safety step + protocol.",
+      "url": "{PUBLIC_BASE_URL}/voice/classify-emergency",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "aiNumber": { "type": "string" },
+          "text": { "type": "string", "description": "The caller's description of the problem, verbatim." }
+        },
+        "required": ["aiNumber", "text"]
+      }
+    },
+    {
+      "name": "transfer_call",
+      "description": "Warm-transfer the call to the contractor's cell phone.",
+      "url": "{PUBLIC_BASE_URL}/voice/transfer",
+      "parameters": {
+        "type": "object",
+        "properties": { "aiNumber": { "type": "string" } },
+        "required": ["aiNumber"]
+      }
+    },
+    {
+      "name": "take_message",
+      "description": "Store a callback request when the caller doesn't want to book but needs a follow-up.",
+      "url": "{PUBLIC_BASE_URL}/voice/message",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "aiNumber": { "type": "string" },
+          "message": { "type": "string" },
+          "customerName": { "type": "string" },
+          "customerPhone": { "type": "string" }
+        },
+        "required": ["aiNumber", "message"]
+      }
+    }
+  ]
+}

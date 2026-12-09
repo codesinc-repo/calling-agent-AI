@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// One contractor business.
+model Tenant {
+  id                  String   @id @default(cuid())
+  name                String
+  trade               String   // "hvac" | "plumbing"
+  serviceArea         String
+  hours               Json     // weekly schedule
+  emergencyRules      Json
+  pricingRanges       Json
+  services            Json
+  aiNumber            String?  // Voice-platform number (Vapi/Bland/Twilio) assigned to this tenant
+  transferNumber      String?  // contractor cell for warm transfers
+  contractorEmail     String?  // owner's email — where booking notifications land
+  forwardingMode      String   @default("overflow") // "full" | "overflow"
+  schedulingProvider  String   @default("google")   // "google" | "housecallpro" | "jobber"
+  providerCreds       Json?    // encrypted OAuth tokens for scheduling provider
+  retellAgentId       String?  // agent registered on Retell (legacy naming — also used for Bland/Vapi)
+  vapiAssistantId     String?  // Vapi assistant provisioned during onboarding
+  vapiPhoneNumberId   String?  // Vapi phone-number ID
+  onboardingStep      Int      @default(0)  // 0=business, 1=services, 2=agent, 3=calendar, 4=number, 5=done
+  onboardingCompleted Boolean  @default(false)
+  planId              String   @default("trial")
+  stripeCustomerId    String?
+
+  users     User[]
+  calls     Call[]
+  bookings  Booking[]
+  usage     UsageRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([aiNumber])
+}
+
+// Contractor's login (via Clerk in Phase 2; we still store a local row for FK integrity).
+model User {
+  id         String  @id @default(cuid())
+  tenantId   String
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email      String  @unique
+  role       String  @default("owner")
+  clerkId    String? @unique
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+// One row per phone call handled by the agent.
+model Call {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  retellCallId  String?  @unique
+  fromNumber    String
+  startedAt     DateTime
+  endedAt       DateTime?
+  durationSec   Int      @default(0)
+  outcome       String   // "booked" | "message" | "transferred" | "emergency" | "abandoned"
+  transcript    String?  @db.Text
+  recordingUrl  String?
+  summary       String?
+  billableMin   Float    @default(0)
+  bookingId     String?  @unique
+  booking       Booking? @relation(fields: [bookingId], references: [id])
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, startedAt])
+  @@index([tenantId, outcome])
+}
+
+// One row per appointment booked through the agent.
+model Booking {
+  id             String   @id @default(cuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerName   String
+  customerPhone  String
+  address        String
+  problem        String
+  scheduledFor   DateTime
+  confirmationId String?  // returned by scheduling provider (e.g. HCP job id)
+  isEmergency    Boolean  @default(false)
+  status         String   @default("scheduled") // "scheduled" | "cancelled" | "completed"
+  call           Call?
+  createdAt      DateTime @default(now())
+
+  @@index([tenantId, scheduledFor])
+}
+
+// For metering/billing (Phase 3).
+model UsageRecord {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type      String   // "minutes" | "calls" | "sms"
+  amount    Float
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}

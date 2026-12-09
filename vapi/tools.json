@@ -1,0 +1,88 @@
+{
+  "_comment": "The 5 tools you attach to your Vapi assistant. Vapi routes every tool call and every event (end-of-call, transcripts, etc.) to a SINGLE Server URL you configure on the assistant. Our backend dispatches by function name in /vapi/server. So the tools don't need per-tool URLs — just paste this JSON structure when adding tools in the dashboard.",
+  "serverUrlNote": "Set Assistant → Advanced → Server URL to: {PUBLIC_BASE_URL}/vapi/server",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "check_availability",
+        "description": "Look up open appointment slots for the next week. Call this before proposing times to the caller.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "object",
+              "properties": {
+                "from": { "type": "string", "format": "date-time" },
+                "to":   { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "book_appointment",
+        "description": "Book a confirmed appointment slot. Only call after the caller has confirmed the time and their contact details.",
+        "parameters": {
+          "type": "object",
+          "required": ["booking"],
+          "properties": {
+            "booking": {
+              "type": "object",
+              "required": ["customerName", "customerPhone", "address", "problem", "scheduledFor"],
+              "properties": {
+                "customerName":  { "type": "string" },
+                "customerPhone": { "type": "string" },
+                "address":       { "type": "string" },
+                "problem":       { "type": "string" },
+                "scheduledFor":  { "type": "string", "format": "date-time" },
+                "isEmergency":   { "type": "boolean", "default": false }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "classify_emergency",
+        "description": "Determine whether the caller's description is a true emergency and get the safety step + protocol.",
+        "parameters": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "description": "The caller's description of the problem, verbatim." }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "transfer_call",
+        "description": "Warm-transfer the call to the contractor's cell phone. Use for emergencies or when the caller asks for a human.",
+        "parameters": { "type": "object", "properties": {} }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "take_message",
+        "description": "Store a callback request when the caller doesn't want to book but needs a follow-up.",
+        "parameters": {
+          "type": "object",
+          "required": ["message"],
+          "properties": {
+            "message":       { "type": "string" },
+            "customerName":  { "type": "string" },
+            "customerPhone": { "type": "string" }
+          }
+        }
+      }
+    }
+  ]
+}

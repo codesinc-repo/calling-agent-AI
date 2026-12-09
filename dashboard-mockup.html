@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RingHand — Dispatch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --slate-900:#12161f; --slate-800:#1a2130; --slate-700:#252e42;
+    --slate-100:#eef1f6; --slate-200:#dde2ec; --paper:#f6f7fa; --white:#fff;
+    --ink:#1b2230; --muted:#6b7688; --line:#e3e7ef;
+    --amber:#ff8a1e; --amber-ink:#8a4200;
+    --green:#12a150; --green-soft:#e6f6ec;
+    --red:#e5484d; --red-soft:#fdeceb;
+    --blue:#3a6ff0; --blue-soft:#eaf0fe;
+    --r:14px; --shadow:0 1px 2px rgba(18,22,31,.06),0 8px 24px rgba(18,22,31,.06);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Barlow',system-ui,sans-serif;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}
+  .display{font-family:'Barlow Semi Condensed','Barlow',sans-serif;letter-spacing:-.01em}
+  .app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+
+  /* SIDEBAR */
+  .side{background:var(--slate-900);color:#aeb7c7;display:flex;flex-direction:column;padding:20px 14px;gap:6px;position:sticky;top:0;height:100vh}
+  .brand{display:flex;align-items:center;gap:10px;padding:6px 8px 18px}
+  .logo{width:30px;height:30px;border-radius:8px;background:var(--amber);display:grid;place-items:center;color:#12161f;font-weight:800}
+  .brand b{font-family:'Barlow Semi Condensed';color:#fff;font-size:20px;font-weight:700;letter-spacing:.01em}
+  .nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#aeb7c7;text-decoration:none;font-weight:600;font-size:15px}
+  .nav a.on{background:var(--slate-700);color:#fff}
+  .nav a:hover:not(.on){background:var(--slate-800);color:#e7ebf2}
+  .nav .ico{width:18px;text-align:center;opacity:.9}
+  .side .foot{margin-top:auto;border-top:1px solid var(--slate-700);padding-top:14px}
+  .agent-pill{display:flex;align-items:center;gap:9px;background:var(--slate-800);border-radius:10px;padding:10px 12px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(18,161,80,.2)}
+  .agent-pill small{display:block;color:#7f8aa0;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+  .agent-pill span{color:#fff;font-weight:600;font-size:14px}
+
+  /* MAIN */
+  .main{padding:0}
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:20px 30px;border-bottom:1px solid var(--line);background:var(--white);position:sticky;top:0;z-index:5}
+  .biz h1{font-family:'Barlow Semi Condensed';font-size:22px;font-weight:700}
+  .biz p{color:var(--muted);font-size:13.5px;margin-top:1px}
+  .btn{border:none;cursor:pointer;font-family:inherit;font-weight:600;border-radius:10px;padding:11px 16px;font-size:14.5px}
+  .btn-amber{background:var(--amber);color:#3a1c00}
+  .btn-amber:hover{filter:brightness(1.05)}
+  .btn-ghost{background:var(--white);border:1px solid var(--line);color:var(--ink)}
+
+  .wrap{padding:26px 30px 60px;max-width:1120px}
+  .eyebrow{font-family:'Barlow Semi Condensed';text-transform:uppercase;letter-spacing:.09em;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:12px}
+
+  /* HERO — the signature */
+  .hero{background:linear-gradient(150deg,var(--slate-900),var(--slate-800));border-radius:20px;padding:28px 30px;color:#fff;position:relative;overflow:hidden}
+  .hero:after{content:"";position:absolute;right:-60px;top:-60px;width:260px;height:260px;background:radial-gradient(circle,rgba(255,138,30,.28),transparent 65%)}
+  .hero .lbl{font-family:'Barlow Semi Condensed';text-transform:uppercase;letter-spacing:.1em;font-size:12.5px;color:#ffb877;font-weight:600}
+  .hero .amount{font-family:'Barlow Semi Condensed';font-size:64px;font-weight:800;line-height:1;margin:8px 0 6px;letter-spacing:-.02em}
+  .hero .amount span{color:#ff8a1e}
+  .hero .sub{color:#aeb7c7;font-size:15px;max-width:440px}
+  .hero .chips{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+  .chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:500;color:#e7ebf2}
+  .chip b{color:#fff}
+
+  /* STAT CARDS */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+  .card{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;box-shadow:var(--shadow)}
+  .card .k{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13.5px;font-weight:600}
+  .card .v{font-family:'Barlow Semi Condensed';font-size:34px;font-weight:700;margin-top:6px;line-height:1}
+  .card .d{font-size:13px;margin-top:5px;color:var(--green);font-weight:600}
+  .tag-emoji{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:14px}
+
+  /* CALLS */
+  .sec-head{display:flex;align-items:center;justify-content:space-between;margin:34px 0 14px}
+  .sec-head h2{font-family:'Barlow Semi Condensed';font-size:20px;font-weight:700}
+  .sec-head a{color:var(--blue);font-weight:600;font-size:14px;text-decoration:none}
+  .tickets{display:flex;flex-direction:column;gap:10px}
+  .ticket{background:var(--white);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:15px 18px;display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;cursor:pointer;transition:.12s}
+  .ticket:hover{box-shadow:var(--shadow);transform:translateY(-1px)}
+  .ticket.booked{border-left-color:var(--green)}
+  .ticket.emergency{border-left-color:var(--red)}
+  .ticket.message{border-left-color:var(--amber)}
+  .ticket.transfer{border-left-color:var(--blue)}
+  .badge{font-family:'Barlow Semi Condensed';font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 10px;border-radius:8px;white-space:nowrap}
+  .b-booked{background:var(--green-soft);color:#0c7a3c}
+  .b-emergency{background:var(--red-soft);color:#c02a2f}
+  .b-message{background:#fff1e3;color:#a35100}
+  .b-transfer{background:var(--blue-soft);color:#2a52c0}
+  .ticket .who{font-weight:700;font-size:15.5px}
+  .ticket .snip{color:var(--muted);font-size:13.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52ch}
+  .ticket .meta{text-align:right;color:var(--muted);font-size:13px}
+  .ticket .meta b{display:block;color:var(--ink);font-family:'Barlow Semi Condensed';font-size:15px}
+
+  /* MODAL */
+  .scrim{position:fixed;inset:0;background:rgba(18,22,31,.5);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+  .scrim.show{display:flex}
+  .modal{background:var(--white);border-radius:18px;width:560px;max-width:100%;max-height:88vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+  .modal .mh{padding:22px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start}
+  .modal .mh h3{font-family:'Barlow Semi Condensed';font-size:20px}
+  .modal .mh p{color:var(--muted);font-size:13.5px;margin-top:3px}
+  .x{border:none;background:var(--slate-100);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:16px;color:var(--muted)}
+  .player{margin:20px 24px;background:var(--slate-900);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:14px;color:#fff}
+  .play{width:40px;height:40px;border-radius:50%;background:var(--amber);border:none;color:#12161f;font-size:16px;cursor:pointer}
+  .bar{flex:1;height:6px;background:var(--slate-700);border-radius:3px;position:relative}
+  .bar:after{content:"";position:absolute;left:0;top:0;height:100%;width:38%;background:var(--amber);border-radius:3px}
+  .booking-box{margin:0 24px 20px;background:var(--green-soft);border:1px solid #bfe6cd;border-radius:12px;padding:16px 18px}
+  .booking-box .bt{font-family:'Barlow Semi Condensed';font-weight:700;color:#0c7a3c;text-transform:uppercase;font-size:12px;letter-spacing:.05em}
+  .booking-box .brow{display:flex;justify-content:space-between;margin-top:8px;font-size:14.5px}
+  .booking-box .brow span{color:var(--muted)}
+  .booking-box .brow b{font-weight:600}
+  .transcript{margin:4px 24px 24px}
+  .transcript .tl{font-family:'Barlow Semi Condensed';text-transform:uppercase;letter-spacing:.07em;font-size:12px;color:var(--muted);font-weight:600;margin:14px 0 10px}
+  .line{display:flex;gap:10px;margin-bottom:12px;font-size:14.5px;line-height:1.45}
+  .line .sp{font-weight:700;font-family:'Barlow Semi Condensed';flex:0 0 auto;width:64px}
+  .line.ai .sp{color:var(--amber-ink)}
+  .line.caller .sp{color:var(--blue)}
+
+  @media(max-width:860px){
+    .app{grid-template-columns:1fr}
+    .side{display:none}
+    .stats{grid-template-columns:1fr}
+    .hero .amount{font-size:52px}
+    .ticket{grid-template-columns:auto 1fr;gap:10px}
+    .ticket .meta{grid-column:1/-1;text-align:left;display:flex;gap:16px;border-top:1px dashed var(--line);padding-top:8px;margin-top:2px}
+    .wrap{padding:20px 16px 50px}
+    .topbar{padding:16px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="side">
+    <div class="brand"><div class="logo">R</div><b>RingHand</b></div>
+    <nav class="nav">
+      <a class="on"><span class="ico">▚</span> Dashboard</a>
+      <a><span class="ico">☎</span> Calls</a>
+      <a><span class="ico">▤</span> Bookings</a>
+      <a><span class="ico">◈</span> Your agent</a>
+      <a><span class="ico">#</span> Phone number</a>
+      <a><span class="ico">▦</span> Billing</a>
+    </nav>
+    <div class="foot">
+      <div class="agent-pill">
+        <div class="dot"></div>
+        <div><small>Answering now</small><span>Agent is live</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="topbar">
+      <div class="biz">
+        <h1>Rapid Rooter Plumbing</h1>
+        <p>Tuesday, Aug 5 · after-hours coverage on</p>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-ghost">Listen to recent call</button>
+        <button class="btn btn-amber">Test my agent</button>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="eyebrow">This month · while you were on the job</div>
+
+      <!-- HERO -->
+      <section class="hero">
+        <div class="lbl">Revenue your agent booked</div>
+        <div class="amount">$<span>18,400</span></div>
+        <div class="sub">From 41 jobs booked on calls you couldn't pick up — nights, weekends, and while you were under a sink.</div>
+        <div class="chips">
+          <div class="chip"><b>63%</b> of these came after hours</div>
+          <div class="chip"><b>0</b> missed calls this week</div>
+          <div class="chip">Avg. job value <b>$449</b></div>
+        </div>
+      </section>
+
+      <!-- STATS -->
+      <div class="stats">
+        <div class="card">
+          <div class="k"><span class="tag-emoji" style="background:var(--green-soft)">✓</span> Jobs booked</div>
+          <div class="v">41</div>
+          <div class="d">+8 vs last week</div>
+        </div>
+        <div class="card">
+          <div class="k"><span class="tag-emoji" style="background:var(--blue-soft)">☎</span> Calls answered</div>
+          <div class="v">127</div>
+          <div class="d">100% answered</div>
+        </div>
+        <div class="card">
+          <div class="k"><span class="tag-emoji" style="background:var(--red-soft)">!</span> Emergencies routed</div>
+          <div class="v">6</div>
+          <div class="d" style="color:var(--muted)">all reached you</div>
+        </div>
+      </div>
+
+      <!-- CALLS -->
+      <div class="sec-head">
+        <h2>Recent calls</h2>
+        <a href="#">View all calls →</a>
+      </div>
+      <div class="tickets">
+
+        <div class="ticket booked" onclick="openCall()">
+          <span class="badge b-booked">Booked</span>
+          <div>
+            <div class="who">Maria Delgado · (512) 555‑0142</div>
+            <div class="snip">Water heater leaking in garage — booked Wed 9:00 AM diagnostic.</div>
+          </div>
+          <div class="meta"><b>2:41</b>7 min ago</div>
+        </div>
+
+        <div class="ticket emergency" onclick="openCall()">
+          <span class="badge b-emergency">Emergency</span>
+          <div>
+            <div class="who">Unknown caller · (512) 555‑0199</div>
+            <div class="snip">Burst pipe under kitchen — advised shut‑off, transferred to Dave's cell.</div>
+          </div>
+          <div class="meta"><b>1:12</b>34 min ago</div>
+        </div>
+
+        <div class="ticket booked" onclick="openCall()">
+          <span class="badge b-booked">Booked</span>
+          <div>
+            <div class="who">Tom R. · (512) 555‑0173</div>
+            <div class="snip">Clogged main line — booked Thu 1:00 PM.</div>
+          </div>
+          <div class="meta"><b>3:05</b>1 hr ago</div>
+        </div>
+
+        <div class="ticket message" onclick="openCall()">
+          <span class="badge b-message">Message</span>
+          <div>
+            <div class="who">Priya S. · (512) 555‑0128</div>
+            <div class="snip">Asking about repiping a whole house — wants a callback for a quote.</div>
+          </div>
+          <div class="meta"><b>1:48</b>2 hr ago</div>
+        </div>
+
+        <div class="ticket transfer" onclick="openCall()">
+          <span class="badge b-transfer">Transferred</span>
+          <div>
+            <div class="who">Home Warranty Co. · (800) 555‑0110</div>
+            <div class="snip">Vendor call about an existing claim — passed to office line.</div>
+          </div>
+          <div class="meta"><b>0:52</b>3 hr ago</div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- CALL DETAIL MODAL -->
+<div class="scrim" id="scrim" onclick="if(event.target===this)closeCall()">
+  <div class="modal">
+    <div class="mh">
+      <div>
+        <h3>Maria Delgado</h3>
+        <p>(512) 555‑0142 · Today 4:58 PM · 2 min 41 sec</p>
+      </div>
+      <button class="x" onclick="closeCall()">✕</button>
+    </div>
+
+    <div class="player">
+      <button class="play">▶</button>
+      <div class="bar"></div>
+      <span style="font-size:13px;color:#aeb7c7">1:01 / 2:41</span>
+    </div>
+
+    <div class="booking-box">
+      <div class="bt">✓ Job booked in Housecall Pro</div>
+      <div class="brow"><span>Service</span><b>Water heater diagnostic</b></div>
+      <div class="brow"><span>When</span><b>Wed Aug 6, 9:00 AM</b></div>
+      <div class="brow"><span>Address</span><b>1420 Oak Bend Dr</b></div>
+      <div class="brow"><span>Confirmation</span><b>#HCP‑20481</b></div>
+    </div>
+
+    <div class="transcript">
+      <div class="tl">Transcript</div>
+      <div class="line ai"><span class="sp">Agent</span><span>Thanks for calling Rapid Rooter Plumbing, this is the virtual assistant. How can I help?</span></div>
+      <div class="line caller"><span class="sp">Caller</span><span>Hi, my water heater's leaking all over the garage floor.</span></div>
+      <div class="line ai"><span class="sp">Agent</span><span>Sorry to hear that. Is water still actively pouring out, or just a slow leak?</span></div>
+      <div class="line caller"><span class="sp">Caller</span><span>Slow, but it's steady.</span></div>
+      <div class="line ai"><span class="sp">Agent</span><span>Okay. If it speeds up, shut off the valve on top of the tank. I can get a technician out to diagnose it — the earliest opening is tomorrow at 9 AM. Does that work?</span></div>
+      <div class="line caller"><span class="sp">Caller</span><span>Yeah, 9 works.</span></div>
+      <div class="line ai"><span class="sp">Agent</span><span>Great. Can I get the service address and your name?</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function openCall(){document.getElementById('scrim').classList.add('show');document.body.style.overflow='hidden'}
+  function closeCall(){document.getElementById('scrim').classList.remove('show');document.body.style.overflow=''}
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCall()});
+</script>
+</body>
+</html>
